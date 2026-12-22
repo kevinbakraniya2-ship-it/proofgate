@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ProofGate — Z3 Contract Verifier</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --border: #334155;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --accent: #3b82f6;
+            --green: #22c55e;
+            --red: #ef4444;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.5;
+            padding: 2rem 1rem;
+        }
+
+        .container {
+            max-width: 820px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            margin: 0 0 0.25rem;
+            font-size: 1.75rem;
+        }
+
+        .subtitle {
+            color: var(--muted);
+            margin: 0 0 1.5rem;
+            font-size: 0.95rem;
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1.25rem 1.5rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            align-items: center;
+        }
+
+        label {
+            font-size: 0.9rem;
+            color: var(--muted);
+            display: block;
+            margin-bottom: 0.35rem;
+        }
+
+        select {
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 0.55rem 0.75rem;
+            font-size: 0.95rem;
+        }
+
+        .checkbox-wrap {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-top: 1.25rem;
+            cursor: pointer;
+        }
+
+        .checkbox-wrap input {
+            width: 18px;
+            height: 18px;
+            accent-color: var(--accent);
+        }
+
+        button {
+            margin-top: 1.25rem;
+            background: var(--accent);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 0.65rem 1.25rem;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button:hover {
+            opacity: 0.92;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 0.2rem 0.6rem;
+            border-radius: 999px;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+
+        .badge-unsat {
+            background: rgba(34, 197, 94, 0.15);
+            color: var(--green);
+        }
+
+        .badge-sat {
+            background: rgba(239, 68, 68, 0.15);
+            color: var(--red);
+        }
+
+        pre {
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 0.85rem;
+            overflow-x: auto;
+            font-size: 0.85rem;
+            margin: 0.75rem 0 0;
+        }
+
+        .note {
+            color: var(--muted);
+            font-size: 0.82rem;
+            margin-top: 0.75rem;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.88rem;
+            margin-top: 0.75rem;
+        }
+
+        th,
+        td {
+            text-align: left;
+            padding: 0.55rem 0.5rem;
+            border-bottom: 1px solid var(--border);
+        }
+
+        th {
+            color: var(--muted);
+            font-weight: 600;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <h1>ProofGate</h1>
+        <p class="subtitle">Contract-based mathematical verification powered by Z3 + Django DRF</p>
+
+        <div class="card">
+            {% csrf_token %}
+            <div class="row">
+                <div>
+                    <label for="contractSelect">Contract</label>
+                    <select id="contractSelect">
+                        <option value="bank_transfer">bank_transfer</option>
+                    </select>
+                </div>
+                <label class="checkbox-wrap">
+                    <input type="checkbox" id="enforcePreconditions" checked />
+                    <span>Enforce preconditions (<code>amount &gt; 0</code> &amp;
+                        <code>sender_bal &gt;= amount</code>)</span>
+                </label>
+            </div>
+            <button id="verifyBtn" onclick="runVerification()">Run Z3 Verification</button>
+        </div>
+
+        <div class="card" id="resultCard" style="display: none;">
+            <div class="row" style="justify-content: space-between;">
+                <strong>Latest Verification Result</strong>
+                <span id="statusBadge" class="badge"></span>
+            </div>
+            <pre id="resultBody"></pre>
+            <p id="assumptionsNote" class="note"></p>
+        </div>
+
+        <div class="card">
+            <strong>Recent Verification Runs</strong>
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Contract</th>
+                        <th>Preconditions</th>
+                        <th>Status</th>
+                        <th>Time (UTC)</th>
+                    </tr>
+                </thead>
+                <tbody id="runsBody">
+                    <tr>
+                        <td colspan="5" style="color: var(--muted);">Loading...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        function getCsrfToken() {
+            return document.querySelector("[name=csrfmiddlewaretoken]")?.value || "";
+        }
+
+        async function loadRuns() {
+            const res = await fetch("/api/runs/");
+            const runs = await res.json();
+            const tbody = document.getElementById("runsBody");
+            if (!runs.length) {
+                tbody.innerHTML = '<tr><td colspan="5" style="color: var(--muted);">No runs yet.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = runs.slice(0, 10).map((r) => `
+        <tr>
+          <td>#${r.id}</td>
+          <td>${r.contract_name}</td>
+          <td>${r.enforce_preconditions ? "Enforced" : "Missing"}</td>
+          <td><span class="badge ${r.verified ? "badge-unsat" : "badge-sat"}">${r.status}</span></td>
+          <td>${new Date(r.created_at).toLocaleString()}</td>
+        </tr>
+      `).join("");
+        }
+
+        async function runVerification() {
+            const btn = document.getElementById("verifyBtn");
+            btn.disabled = true;
+            btn.textContent = "Running Z3...";
+
+            try {
+                const res = await fetch("/api/verify/", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRFToken": getCsrfToken(),
+                    },
+                    body: JSON.stringify({
+                        contract_name: document.getElementById("contractSelect").value,
+                        enforce_preconditions: document.getElementById("enforcePreconditions").checked,
+                    }),
+                });
+                const data = await res.json();
+
+                const badge = document.getElementById("statusBadge");
+                badge.textContent = data.verified ? "UNSAT (VERIFIED)" : "SAT (VIOLATED)";
+                badge.className = "badge " + (data.verified ? "badge-unsat" : "badge-sat");
+
+                const details = data.verified
+                    ? { proved_invariants: data.proved_invariants }
+                    : { counterexample: data.counterexample };
+                document.getElementById("resultBody").textContent = JSON.stringify(details, null, 2);
+                document.getElementById("assumptionsNote").textContent = data.assumptions_note || "";
+                document.getElementById("resultCard").style.display = "block";
+
+                await loadRuns();
+            } finally {
+                btn.disabled = false;
+                btn.textContent = "Run Z3 Verification";
+            }
+        }
+
+        loadRuns();
+    </script>
+</body>
+
+</html>
