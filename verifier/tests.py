@@ -60,3 +60,38 @@ class VerifyContractAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(len(response.data), 1)
         self.assertEqual(response.data[0]["status"], "UNSAT")
+
+    def test_verify_custom_valid_transfer_passes(self):
+        url = reverse("verify-contract")
+        response = self.client.post(
+            url,
+            {
+                "contract_name": "bank_transfer",
+                "enforce_preconditions": True,
+                "sender_bal": 500,
+                "receiver_bal": 100,
+                "amount": 200,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data["verified"])
+        self.assertEqual(response.data["status"], "UNSAT")
+
+    def test_verify_custom_insufficient_balance_fails(self):
+        url = reverse("verify-contract")
+        response = self.client.post(
+            url,
+            {
+                "contract_name": "bank_transfer",
+                "enforce_preconditions": True,
+                "sender_bal": 500,
+                "receiver_bal": 100,
+                "amount": 700,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertFalse(response.data["verified"])
+        self.assertEqual(response.data["status"], "SAT")
+        self.assertEqual(response.data["counterexample"]["new_sender"], -200)

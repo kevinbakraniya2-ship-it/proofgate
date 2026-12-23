@@ -1,4 +1,5 @@
 from django.shortcuts import render
+from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -18,6 +19,9 @@ class VerifyContractView(APIView):
         result = run_contract_verification(
             contract_name=serializer.validated_data["contract_name"],
             enforce_preconditions=serializer.validated_data["enforce_preconditions"],
+            sender_bal=serializer.validated_data.get("sender_bal"),
+            receiver_bal=serializer.validated_data.get("receiver_bal"),
+            amount=serializer.validated_data.get("amount"),
         )
 
         run = VerificationRun.objects.create(
@@ -41,6 +45,7 @@ class VerificationRunListView(generics.ListAPIView):
     serializer_class = VerificationRunSerializer
 
 
+@ensure_csrf_cookie
 def home(request):
     """Render the ProofGate verification dashboard."""
     return render(request, "verifier/index.html")

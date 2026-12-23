@@ -11,7 +11,12 @@ ASSUMPTIONS_NOTE = (
 )
 
 
-def verify_bank_transfer(enforce_preconditions: bool = True) -> dict[str, Any]:
+def verify_bank_transfer(
+    enforce_preconditions: bool = True,
+    sender_bal_val: int | None = None,
+    receiver_bal_val: int | None = None,
+    amount_val: int | None = None,
+) -> dict[str, Any]:
     """Verify the bank transfer contract in Z3 and return a structured result."""
     solver = Solver()
 
@@ -30,8 +35,6 @@ def verify_bank_transfer(enforce_preconditions: bool = True) -> dict[str, Any]:
             sender_bal >= amount,
         ])
 
-    solver.add(And(*requires_clauses))
-
     new_sender = sender_bal - amount
     new_receiver = receiver_bal + amount
 
@@ -41,6 +44,39 @@ def verify_bank_transfer(enforce_preconditions: bool = True) -> dict[str, Any]:
         new_sender + new_receiver == sender_bal + receiver_bal,
     )
 
+    # Custom concrete input check mode
+    if sender_bal_val is not None and receiver_bal_val is not None and amount_val is not None:
+        solver.add(
+            sender_bal == sender_bal_val,
+            receiver_bal == receiver_bal_val,
+            amount == amount_val,
+            And(*requires_clauses),
+            ensures_clause,
+        )
+        is_valid = solver.check() == sat
+        computed = {
+            "sender_bal": sender_bal_val,
+            "receiver_bal": receiver_bal_val,
+            "amount": amount_val,
+            "new_sender": sender_bal_val - amount_val,
+            "new_receiver": receiver_bal_val + amount_val,
+        }
+        return {
+            "contract_name": "bank_transfer",
+            "enforce_preconditions": enforce_preconditions,
+            "status": "UNSAT" if is_valid else "SAT",
+            "verified": is_valid,
+            "counterexample": None if is_valid else computed,
+            "proved_invariants": [
+                f"new_sender = {computed['new_sender']} (>= 0)",
+                f"new_receiver = {computed['new_receiver']} (>= 0)",
+                "total funds conserved",
+            ] if is_valid else [],
+            "assumptions_note": ASSUMPTIONS_NOTE,
+        }
+
+    # Universal Z3 verification mode (checks all possible integers)
+    solver.add(And(*requires_clauses))
     solver.add(Not(ensures_clause))
     result = solver.check()
 
@@ -99,9 +135,17 @@ CONTRACTS = {
 def run_contract_verification(
     contract_name: str = "bank_transfer",
     enforce_preconditions: bool = True,
+    sender_bal: int | None = None,
+    receiver_bal: int | None = None,
+    amount: int | None = None,
 ) -> dict[str, Any]:
     """Dispatch contract verification by name."""
     verifier_fn = CONTRACTS.get(contract_name)
     if verifier_fn is None:
         raise ValueError(f"Unsupported contract: {contract_name}")
-    return verifier_fn(enforce_preconditions=enforce_preconditions)
+    return verifier_fn(
+        enforce_preconditions=enforce_preconditions,
+        sender_bal_val=sender_bal,
+        receiver_bal_val=receiver_bal,
+        amount_val=amount,
+    )
